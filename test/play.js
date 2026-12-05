@@ -90,7 +90,7 @@ const seq = n => { let i = 0; const list = Array.isArray(n) ? n : [n]; return ()
   ok((await get('/?code=ABCD')).code === 200, 'phone page takes a code');
   ok((await get('/deck.js')).code === 404 && (await get('/bots.js')).code === 404 && (await get('/server.js')).code === 404, 'the cards, the bots and the server code are not downloadable');
   for (const f of ['common.js', 'rules.js', 'style.css', 'icon.svg', 'shrikhand.woff2', 'figtree-400.woff2', 'figtree-800.woff2']) ok((await get('/' + f)).code === 200, f + ' is served');
-  ok(!/1101/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8')), 'the admin PIN is not written into the server code');
+  ok(!/ADMIN_PIN\s*(\|\||\?\?)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8')), 'the server code has no built-in admin PIN to fall back on');
 
   /* ================================================= TV + three phones, clues said out loud, no bots */
   const tv = client(port); await tv.open; tv.send({ t: 'tv' });
