@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12493A">
+<meta name="robots" content="noindex">
+<title>Friend or Faux · TV</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="tv">
+<div id="offline" class="offline hide">Reconnecting…</div>
+<div id="stage" class="stage"></div>
+<script src="rules.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  'use strict';
+  var G = window.Game, R = window.Rules, $ = G.$, esc = G.esc;
+  var stage = $('#stage');
+  // { code, token, blob } for a room this screen started, so it comes back after a refresh or a restart;
+  // or { watch: code } when this screen is only showing a game that a phone started.
+  var host = G.store.get('fof.tv', null);
+  var S = null, lastHtml = null, lastPhaseKey = '', lastTick = -1, revealAt = {}, watchTries = 0;
+
+  var conn = G.connect({
+    hello: function () { return host && host.watch ? { t: 'tv', watch: host.watch } : host ? { t: 'tv', code: host.code, token: host.token, blob: host.blob } : { t: 'tv' }; },
+    onStatus: function (up) { $('#offline').classList.toggle('hide', up); },
+    onMessage: function (m) {
+      if (m.t === 'hosting') { if (!host || host.code !== m.code) host = { code: m.code, token: m.token }; G.store.set('fof.tv', host); return; }
+      if (m.t === 'watching') { watchTries = 0; return; }
+      if (m.t === 'backup') { if (host && host.code === m.code) { host.blob = m.blob; G.store.set('fof.tv', host); } return; }
+      if (m.t === 'state') { S = m; G.sync(m); return draw(); }
+      if (m.t === 'nope') {
+        if (m.why === 'noroom' && host && host.watch) {
+          // The game may be on its way back after a restart: a phone hands it over. Keep looking for a minute.
+          if (watchTries++ < 30) { waitScreen(); return setTimeout(function () { conn.send({ t: 'tv', watch: host.watch }); }, 2000); }
+          host = null; G.store.del('fof.tv'); return conn.send({ t: 'tv' });
+        }
+        if (m.msg) G.toast(m.msg);
+        return;
+      }
+      if (m.t === 'fx') return fx(m);
+    }
+  });
+  G.stayAwake();
+
+  function fx(m) {
+    var s = G.sound;
+    if (m.k === 'short') return G.toast('Not enough players left at the table. Back to the lobby.');
+    if (m.k === 'join') s.join(); else if (m.k === 'start') s.start(); else if (m.k === 'deal') s.deal(); else if (m.k === 'in') s.in();
+    else if (m.k === 'clues') s.clues(); else if (m.k === 'voted') s.voted(); else if (m.k === 'tie') s.tie(); else if (m.k === 'caught') s.caught();
+    else if (m.k === 'wrong') s.wrong(); else if (m.k === 'reveal') s.reveal(m.caught, m.named);
+    else if (m.k === 'over') { s.over(); setTimeout(function () { G.confetti(); }, 300); }
+  }
+  function act(m) { conn.send(m); }
+  function joinUrl() { return location.origin + '/?code=' + S.code; }
+  function ctl(html) { return S.tvAdmin ? html : ''; }       // a screen that only shows a phone's game has no controls
+  function typed() { return S.game.clues === 'typed'; }
+  function seatOf(id) {
+    var all = (S.seats || []).concat(S.waiting || []);
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return { id: id, name: '?', score: 0 };
+  }
+  function nm(id) { return seatOf(id).name; }
+  function word(i) { return S.round.card.words[i]; }
+
+  function waitScreen() {
+    lastHtml = null;
+    stage.innerHTML = '<div class="top">' + G.logo() + '</div><div class="main" style="place-items:center"><div class="status-line">Looking for game ' + esc(host.watch) + '…</div></div>';
+  }
+  function draw() {
+    var key = S.phase + '|' + (S.game ? S.game.n : 0) + '|' + (S.round ? S.round.card.title : '');
+    var html = top() + (S.phase === 'lobby' ? lobby() : S.phase === 'over' ? over() : play());
+    if (html !== lastHtml) { stage.innerHTML = html; lastHtml = html; }
+    stage.classList.toggle('fresh', key !== lastPhaseKey);
+    if (key !== lastPhaseKey) lastTick = -1;
+    lastPhaseKey = key;
+    tick();
+  }
+  function top() {
+    var inGame = S.phase !== 'lobby', g = S.game, mid = '';
+    if (inGame && S.phase !== 'over') mid = 'Round ' + g.n + '<small>' + (g.tiebreak ? 'Level at the top: play on' : 'First to ' + g.target) + '</small>';
+    return '<div class="top">' + G.logo() + '<div class="top-mid">' + mid + '</div><div class="top-right">' +
+      (inGame ? '<div class="join-pill">Join at ' + esc(location.host) + '<b>' + esc(S.code) + '</b></div>' : '') +
+      (inGame ? ctl('<button class="btn dark small tv-btn" data-act="end">End game</button>') : '') +
+      (!inGame && S.tvAdmin ? '<button class="btn dark small tv-btn" data-act="watch">Show a phone’s game</button>' : '') +
+      (!S.tvAdmin ? '<button class="btn dark small tv-btn" data-act="newroom">Start a room here</button>' : '') +
+      '<button class="btn dark small tv-btn" data-act="mute">' + (G.sound.muted() ? 'Sound off' : 'Sound on') + '</button></div></div>';
+  }
+
+  /* --------------------------------------------------------------- lobby */
+  function setting(key, fixedValue) {
+    var v = fixedValue != null ? fixedValue : S.settings[key];
+    return '<button class="setting' + (key === 'rating' && v === 'dark' ? ' dark' : '') + (fixedValue != null ? ' fixed' : '') + '" data-act="set" data-key="' + key + '"><b>' + R.TITLES[key] + '</b><span>' + esc(R.label(key, v)) + '</span></button>';
+  }
+  function nameBtn(p) {
+    return '<button class="name' + (p.on ? '' : ' off') + (p.id === S.captainId ? ' cap' : '') + '" ' + (S.tvAdmin ? 'data-act="kick" data-id="' + p.id + '" data-name="' + esc(p.name) + '"' : 'disabled') + '>' + esc(p.name) + '</button>';
+  }
+  function lobby() {
+    var n = S.plan.bots, bots = '', note;
+    for (var i = 0; i < n; i++) bots += '<span class="name botchip">Bot</span>';
+    if (!S.count) note = 'With only one or two players, bots sit in to fill the table.';
+    else if (n) note = G.plural(n, 'bot') + ' will sit in to fill the table. Any seat can be the Chameleon, ' + (n === 1 ? 'the bot' : 'a bot') + ' included.';
+    else if (S.count < R.MIN_SEATS) note = 'This game needs three at the table. Turn the bots on, or wait for more players.';
+    else note = 'Everyone will know the secret word. Except one of you.';
+    return '<div class="main lobby"><div class="join-card"><div class="how">Scan to join on your phone</div>' +
+      '<img alt="QR code to join" src="/qr.svg?u=' + encodeURIComponent(joinUrl()) + '">' +
+      '<div class="join-url">' + esc(location.host) + '</div><div class="join-code">' + esc(S.code) + '</div></div>' +
+      '<div class="lobby-right"><div class="table-card"><h2>At the table</h2><div class="names">' +
+      (S.everyone.map(nameBtn).join('') || '<span class="empty">Waiting for players…</span>') + bots + '</div><p class="note">' + esc(note) + '</p>' +
+      '<div class="steps"><div><b>1</b>Sixteen words go up. Everyone is told the secret one, except the Chameleon.</div><div><b>2</b>Everyone gives a one-word clue. The Chameleon bluffs.</div><div><b>3</b>Vote for whoever you think was faking it.</div></div>' + G.mascot() + '</div>' +
+      '<div class="lobby-foot"><div class="foot-left">' + ctl(setting('bots') + setting('clues', n ? 'typed' : null) + setting('rating') + setting('target') + (S.plan.clues === 'typed' ? setting('clock') : '')) +
+      '</div><div class="foot-right"><span class="hint">' + esc(S.startError ? (S.count ? 'Three needed at the table.' : 'Waiting for players.') : G.plural(S.count + n, 'seat') + ' filled. Ready when you are.') + '</span>' +
+      ctl('<button class="btn primary start-btn" data-act="start"' + (S.startError ? ' disabled' : '') + '>Start</button>') + '</div></div></div></div>';
+  }
+
+  /* ---------------------------------------------------------- the rounds */
+  function pips(n) { var s = ''; for (var i = 0; i < n; i++) s += '<i></i>'; return '<span class="pips">' + s + '</span>'; }
+  function play() {
+    var r = S.round, ph = S.phase, res = r.result, status = '', el = '0', boardOpts = {}, wordAt = 0, chamAt = 0;
+    var votes = r.votes || {}, from = {};
+    Object.keys(votes).forEach(function (v) { (from[votes[v]] = from[votes[v]] || []).push(nm(v)); });
+    var style = function (t) { return 'style="--el:' + el + 's;--at:' + t + 's"'; };
+    var hit = null, cham = null, stamps = {};
+
+    if (ph === 'clue') {
+      var left = S.seats.length - r.cluesIn.length;
+      if (typed()) status = '<div class="status-line">Everyone: <em>one word</em> on your phone</div><span class="count-pill">' + r.cluesIn.length + ' of ' + S.seats.length + ' in</span>' +
+        (r.clueEndsAt ? '<div class="clock" id="clock"></div>' : '') + ctl('<button class="btn dark small" data-act="force"' + (left === S.seats.length ? ' disabled' : '') + '>Turn them over now</button>');
+      else status = '<div class="status-line"><em>' + esc(nm(r.order[r.turn])) + '</em>: say one word</div>' + ctl('<button class="btn dark small" data-act="force">Next player</button>');
+      status += ctl('<button class="btn dark small" data-act="redeal">New card</button>');
+    } else if (ph === 'vote') {
+      status = '<div class="status-line">Who is the <em>Chameleon</em>? Vote on your phone</div><span class="count-pill">' + r.votesIn.length + ' of ' + S.seats.length + ' votes in</span>' +
+        ctl('<button class="btn dark small" data-act="force">Count them now</button>');
+    } else if (ph === 'tie') {
+      status = '<div class="status-line">A tie. <em>' + esc(nm(r.dealer)) + '</em> is the dealer and decides</div>' + ctl('<button class="btn dark small" data-act="force">Pick one at random</button>');
+    } else if (ph === 'guess') {
+      hit = cham = r.chameleon; stamps[cham] = '<span class="stamp">Caught!</span>';
+      boardOpts = { wrong: r.guesses };
+      status = '<div class="status-line"><em>' + esc(nm(cham)) + '</em>: name the secret word to steal a point' + (r.guessesAllowed > 1 ? ' (' + G.plural(r.guessesLeft, 'guess', 'guesses') + ' left)' : '') + '</div>' +
+        ctl('<button class="btn dark small" data-act="force">No guess: move on</button>');
+    } else {
+      var key = S.code + S.game.n + r.card.title;
+      if (!revealAt[key]) revealAt[key] = Date.now();
+      el = ((Date.now() - revealAt[key]) / 1000).toFixed(2);
+      var wrong = res.guesses.filter(function (i) { return i !== res.word; }), who = esc(nm(res.chameleon)), line, pill, t;
+      hit = res.accused; cham = res.chameleon;
+      if (!res.caught) {
+        wordAt = 3.3; chamAt = 2.6; t = 2.8;
+        if (res.accused) stamps[res.accused] = '<span class="stamp good pop" ' + style(0.9) + '>Innocent!</span>';
+        line = 'It was <em>' + who + '</em> all along'; pill = '<span class="pill pink after" ' + style(3.4) + '>' + who + ' escapes: +2</span>';
+      } else if (res.named) {
+        wordAt = 0.5; t = 0.3;
+        line = '<em>' + who + '</em> was caught, but named the word'; pill = '<span class="pill pink after" ' + style(0.9) + '>' + who + ' +1</span>';
+      } else {
+        wordAt = 0.5; t = 0.3;
+        stamps[cham] = '<span class="stamp good pop" ' + style(0.1) + '>Busted!</span>';
+        line = '<em>' + who + '</em> ' + (wrong.length ? 'guessed ' + esc(G.list(wrong.map(word))) + '. Wrong' : 'had no guess');
+        pill = '<span class="pill good after" ' + style(0.9) + '>Everyone else +2</span>';
+      }
+      boardOpts = { secret: res.word, wrong: wrong, reveal: true };
+      status = '<div class="status-line after" ' + style(t) + '>' + line + '</div>' + pill + ctl('<button class="btn primary after" ' + style(t) + ' id="nextBtn" data-act="next">' + (res.next === 'over' ? 'Final scores' : 'Next round') + '</button>');
+    }
+
+    var rows = r.order.map(function (id) {
+      var s = seatOf(id), at = r.order.indexOf(id), clue, f = from[id] || [], side = '', isCham = cham === id;
+      if (ph === 'clue') {
+        if (typed()) clue = r.cluesIn.indexOf(id) >= 0 ? '<div class="t-clue quiet ok">✓ Clue in</div>' : '<div class="t-clue quiet">Thinking…</div>';
+        else clue = at < r.turn ? '<div class="t-clue quiet ok">✓ Said it</div>' : at === r.turn ? '<div class="t-clue quiet up">Up now</div>' : '<div class="t-clue quiet">&nbsp;</div>';
+      } else if (!r.clues) clue = '<div class="t-clue quiet">' + (ph === 'vote' && r.votesIn.indexOf(id) >= 0 ? '✓ Voted' : '&nbsp;') + '</div>';
+      else clue = r.clues[id] ? '<div class="t-clue">' + esc(r.clues[id]) + '</div>' : '<div class="t-clue quiet">No clue</div>';
+      if (ph === 'vote') side = r.clues && r.votesIn.indexOf(id) >= 0 ? '<div class="t-votes">✓ Voted</div>' : '';
+      else if (ph !== 'clue' && f.length) side = '<div class="t-votes">' + pips(f.length) + '<span>' + (f.length > (r.order.length > 5 ? 2 : 3) ? f.length + ' votes' : esc(f.join(', '))) + '</span></div>';
+      var gain = res && res.pts[id] ? '<small class="after" ' + style(wordAt + 0.6) + '>+' + res.pts[id] + '</small>' : '';
+      return '<div class="trow' + (s.on ? '' : ' off') + (hit === id ? ' hit' : '') + (isCham ? ' cham' + (chamAt ? ' late' : '') : '') + '"' + (isCham && chamAt ? ' ' + style(chamAt) : '') + '>' +
+        '<div class="t-name">' + esc(s.name) + G.tags(s, r.dealer) + (isCham ? '<i class="tag cham' + (chamAt ? ' after' : '') + '"' + (chamAt ? ' ' + style(chamAt) : '') + '>Chameleon</i>' : '') + '</div>' + clue +
+        '<div class="t-side">' + side + '<div class="t-score">' + s.score + gain + '</div></div>' + (stamps[id] || '') + '</div>';
+    }).join('');
+
+    return '<div class="main play"><div style="display:flex;min-height:0;--el:' + el + 's;--word-at:' + wordAt + 's">' + G.board(r.card, boardOpts).replace('class="board"', 'class="board" style="flex:1"') + '</div>' +
+      '<div class="seat-col' + (r.order.length > 5 ? ' many' : '') + '">' + rows + (S.waiting.length ? '<div class="count-pill" style="align-self:flex-start">In next round: ' + esc(G.list(S.waiting.map(function (w) { return w.name; }))) + '</div>' : '') + '</div></div>' +
+      '<div class="status">' + status + '</div>';
+  }
+
+  /* -------------------------------------------------------------- the end */
+  function over() {
+    var H = S.history || [], all = S.seats.concat(S.waiting).slice().sort(function (a, b) { return b.score - a.score; });
+    var left = '<div class="crown">' + (S.winners.length > 1 ? 'Winners' : 'Winner') + '</div><div class="over-title">' + esc(G.list(S.winners.map(nm))) + '</div>' +
+      '<div class="scores">' + all.map(function (s) {
+        return '<div class="score-row' + (S.winners.indexOf(s.id) >= 0 ? ' win' : '') + '"><span>' + esc(s.name) + G.tags(s) + '</span><span class="n">' + s.score + '</span></div>';
+      }).join('') + '</div>';
+    left += (S.awards || []).slice(0, all.length > 5 ? 2 : 4).map(function (a, i) { return '<div class="award" style="animation-delay:' + (0.3 + i * 0.25) + 's"><b>' + esc(a.title) + '</b><span>' + esc(a.who) + '</span><small>' + esc(a.detail) + '</small></div>'; }).join('');
+    left += '<div class="board-btns">' + ctl('<button class="btn primary" data-act="again">Play again</button>') + '</div>';
+    var rows = H.slice(-8).map(function (x) {
+      var how = !x.caught ? 'escaped' + (x.accused ? ' (' + x.accused + ' took the blame)' : '') : x.named ? 'was caught, but named the word' : 'was caught';
+      return '<div class="hist-row"><b>' + esc(x.word) + '</b><small>' + esc(x.topic) + ' · ' + esc(x.cham) + ' ' + esc(how) + '</small>' +
+        (x.spoken ? '' : '<div class="hist-clues">' + x.clues.map(function (c) { return '<span class="hc' + (c.cham ? ' cham' : '') + '">' + esc(c.who) + '<i>' + esc(c.text || '—') + '</i></span>'; }).join('') + '</div>') + '</div>';
+    }).join('');
+    return '<div class="main over"><div class="over-left">' + left + '</div><div class="over-right"><h2>' + (H.length > 8 ? 'The last 8 rounds' : 'Every round') + '</h2><div class="hist">' + rows + '</div></div></div>';
+  }
+
+  /* -------------------------------------------------- things that tick */
+  function tick() {
+    if (!S || !S.round) return;
+    var r = S.round, c = document.getElementById('clock');
+    if (c) {
+      var n = Math.ceil(G.msUntil(r.clueEndsAt) / 1000);
+      c.textContent = n + 's';
+      c.classList.toggle('low', n <= 10);
+      if (n !== lastTick) { lastTick = n; if (n <= 5 && n > 0) G.sound.tick(n === 1); }
+    }
+    var nb = document.getElementById('nextBtn');
+    if (nb) nb.disabled = G.msUntil(r.canNextAt) > 0;
+  }
+  setInterval(tick, 100);
+
+  /* ------------------------------------------------------------- actions */
+  function primary() {
+    if (!S || !S.tvAdmin) return;
+    if (S.phase === 'lobby') { if (!S.startError) act({ t: 'start' }); }
+    else if (S.phase === 'reveal') act({ t: 'next' });
+    else if (S.phase === 'over') act({ t: 'again' });
+  }
+  stage.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    var a = b.getAttribute('data-act');
+    if (a === 'guess') return;                                 // the card on the TV is only for looking at
+    if (a === 'mute') { G.sound.toggle(); lastHtml = null; return draw(); }
+    if (a === 'newroom') return G.ask('Start a room on this screen?', 'This screen stops showing the phone’s game and opens a room of its own.', 'Start a room', function () { G.store.del('fof.tv'); location.reload(); });
+    if (a === 'watch') return G.prompt('Show a phone’s game', 'The four-letter code on the phones', '', 4, 'Show it', function (v) {
+      var code = v.toUpperCase().replace(/[^A-Z]/g, '');
+      if (code.length !== 4) return G.toast('The code is four letters.');
+      host = { watch: code }; G.store.set('fof.tv', host); location.reload();
+    }, true);
+    if (a === 'end') return G.ask('End this game?', 'Everyone goes back to the lobby and the scores are cleared.', 'End the game', function () { act({ t: 'end' }); });
+    if (a === 'redeal') return G.ask('Deal a new card?', 'A new card and a new Chameleon. Nobody scores for this round.', 'Deal again', function () { act({ t: 'redeal' }); });
+    if (a === 'kick') { var id = b.getAttribute('data-id'); return G.ask('Remove ' + b.getAttribute('data-name') + '?', 'They can join again with the code.', 'Remove', function () { act({ t: 'kick', id: id }); }); }
+    if (a === 'set') {
+      var key = b.getAttribute('data-key'), list = R.CHOICES[key];
+      if (key === 'clues' && S.plan.bots > 0) return G.toast('Bots can’t hear, so with bots at the table the clues are typed.');
+      return act({ t: 'set', key: key, value: list[(list.indexOf(S.settings[key]) + 1) % list.length] });
+    }
+    act({ t: a });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (document.querySelector('.sheet-wrap')) return;
+    if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); primary(); }
+    if (e.key === 'm' || e.key === 'M') { G.sound.toggle(); if (S) { lastHtml = null; draw(); } }
+  });
+})();
+</script>
+</body>
+</html>
