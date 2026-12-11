@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (December 11, 2026)
+
+**Join a game list**
+- The Game Night page's "Join a game" list no longer offers a room that everyone has left. The `/rooms` list now counts only the phones connected right now, and leaves off a room with no phone and no TV open. Before, a finished or abandoned game stayed on the list, with its old player count, for up to 45 minutes.
+
 ## 1.1.0 (December 11, 2026)
 
 **Join from the Game Night page**
