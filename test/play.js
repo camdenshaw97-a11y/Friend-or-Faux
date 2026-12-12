@@ -68,9 +68,15 @@ const seq = n => { let i = 0; const list = Array.isArray(n) ? n : [n]; return ()
   const fruit = Deck.family.find(c => c.title === 'Fruit'), banana = fruit.words.indexOf('Banana'), apple = fruit.words.indexOf('Apple');
   ok(fruit.clues[banana].includes(Bots.clue(fruit, banana, false, [], Math.random)), 'a bot that knows the word gives a clue written for it');
   ok(Bots.clue(fruit, banana, false, ['peel', 'monkey', 'yellow'], Math.random) === 'split', 'bots avoid a clue another bot already gave');
-  ok(fruit.vague.includes(Bots.clue(fruit, banana, true, [], seq([0.1, 0.5]))), 'a Chameleon bot can bluff with a vague clue');
-  ok(fruit.clues[apple].includes(Bots.clue(fruit, banana, true, [], seq([0.9, 0, 0.3]))), 'or with a clue for a word it picked at random');
-  ok(Bots.doubt(fruit, banana, 'Peel') === 0 && Bots.doubt(fruit, banana, 'orchard') === 3 && Bots.doubt(fruit, banana, 'juicy') > 1 && Bots.doubt(fruit, banana, '') === 5, 'bots trust a fitting clue and doubt a clue for another word');
+  const fitsMany = c => fruit.clues.filter(l => l.map(Rules.norm).includes(Rules.norm(c))).length;
+  ok(fitsMany(Bots.clue(fruit, banana, true, [], seq([0.1, 0.5]))) >= 3, 'a Chameleon bot hides behind a clue written for several words (pit, tropical, fuzzy…)');
+  ok(fruit.vague.includes(Bots.clue(fruit, banana, true, [], seq([0.8, 0.5, 0.5]))), 'or bluffs with a vague clue');
+  ok(fitsMany(Bots.clue(fruit, banana, false, [], seq([0.1, 0.5]))) === 1, 'a bot in on the word usually gives a clue only that word has');
+  ok(Bots.doubt(fruit, banana, 'monkey') === 0 && Bots.doubt(fruit, banana, 'orchard') === 3 && Bots.doubt(fruit, banana, '') === 5, 'bots trust a fitting clue and doubt a clue for another word');
+  ok(Bots.doubt(fruit, banana, 'Peel') > 0 && Bots.doubt(fruit, banana, 'Peel') < Bots.doubt(fruit, banana, 'juicy'), 'a clue that fits a few words is a little suspicious, a vague one more so');
+  ok(Bots.doubt(fruit, banana, 'monkeys') === 0 && Bots.doubt(fruit, banana, 'orchards') === 3, 'bots see past plurals and endings');
+  ok(Bots.doubt(fruit, banana, 'slippery') < Bots.doubt(fruit, banana, 'juicy'), 'a clue the bots have never seen is less fishy than a vague one');
+  ok(Bots.infer(fruit, ['peel', 'monkey', 'slippery'], () => 0) === banana, 'a caught Chameleon bot weighs a clue that fits one word above one that fits two');
   ok(Bots.doubt(fruit, banana, 'smoothie') > 0 && Bots.doubt(fruit, banana, 'smoothie') < 3, 'a clue the bots have never seen is only a little suspicious');
   ok(fruit.words[Bots.infer(fruit, ['monkey', 'yellow', 'curved'], Math.random)] === 'Banana', 'a Chameleon bot works out the word from the clues');
   ok(fruit.words[Bots.infer(fruit, ['monkey', 'yellow'], Math.random, [banana])] !== 'Banana', 'and does not guess the same word twice');

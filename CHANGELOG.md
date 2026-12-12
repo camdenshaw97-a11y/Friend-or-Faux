@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (December 11, 2026, evening)
+
+**Harder bots** (Camden: "they're a little too easy")
+- **A bot Chameleon bluffs much better.** Before, it often gave a clue written for some other word on the card, which gave it away at once. Now it hides behind a clue that fits several words at once (like "pit" on the Fruit card, which fits Cherry, Peach, Mango and Avocado), or a vague one. It never blurts out a clue for one clearly wrong word.
+- **Bots in on the word are harder to read.** They still mostly give a sharp clue, but now and then one that fits a few words, or a cautious vague one, like a real person would. So a cagey clue is no longer proof that a bot is the Chameleon.
+- **Sharper detectives.** Bots now notice when a clue fits a few words instead of just one, see past plurals and word endings ("monkeys", "orchards"), and treat a clue they've never seen as less suspicious than a vague, fits-anything one. They also vote with less randomness, so they stick to the evidence.
+- **Better guesses when caught.** A caught bot Chameleon gives more weight to clues that point at a single word, and also matches clues by their endings and by the words themselves.
+
 ## 1.1.1 (December 11, 2026)
 
 **Join a game list**

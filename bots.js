@@ -2,8 +2,8 @@
 /*
  * Friend or Faux — how the bots think.
  * A bot that knows the secret word says one of the clues written for that word in deck.js.
- * A bot that is the Chameleon bluffs: a vague clue that fits the whole card, or a clue for a
- * word it picked at random. When it is time to vote, a bot checks every clue against the clues
+ * A bot that is the Chameleon bluffs with a clue written for several words on the card (the
+ * safest cover), or a vague one that fits the whole card. When it is time to vote, a bot checks every clue against the clues
  * written for the card. Bots are good at spotting a clue that belongs to a different word and
  * unsure about clues they have never seen, so a clever clue can fool them.
  */
@@ -13,56 +13,86 @@ const norm = Rules.norm;
 const pick = (list, rand) => list[Math.floor(rand() * list.length)];
 
 // The clues written for each word, tidied for matching. Worked out once per card.
+// `shared` maps a clue to every word it was written for ("pit" fits Cherry, Peach, Mango…):
+// those are the Chameleon's best cover, and the detectives know it.
 const banks = new Map();
+const stem = c => (c.length > 5 ? c.slice(0, 5) : c);
 function bankOf(card) {
   let b = banks.get(card.id);
   if (!b) {
-    b = { words: card.clues.map(list => new Set(list.map(norm))), vague: new Set(card.vague.map(norm)), names: card.words.map(norm) };
+    b = { words: card.clues.map(list => new Set(list.map(norm))), vague: new Set(card.vague.map(norm)), names: card.words.map(norm), shared: new Map(), stems: [] };
+    b.words.forEach((set, i) => set.forEach(c => { if (!b.shared.has(c)) b.shared.set(c, []); b.shared.get(c).push(i); }));
+    b.stems = b.words.map((set, i) => new Set([...set, b.names[i]].filter(c => c.length >= 4).map(stem)));
     banks.set(card.id, b);
   }
   return b;
+}
+// The words a clue was written for, or close to (same start, or part of the word itself).
+function fits(b, c) {
+  if (!c) return [];
+  if (b.shared.has(c)) return b.shared.get(c);
+  const out = [];
+  for (let i = 0; i < b.names.length; i++) {
+    const n = b.names[i];
+    if (c.length >= 3 && (n.includes(c) || c.includes(n))) out.push(i);
+    else if (c.length >= 4 && b.stems[i].has(stem(c))) out.push(i);
+  }
+  return out;
 }
 
 // The clue a bot gives. `taken` is what the other bots have already said, so two bots do not say the same thing.
 function clue(card, word, isChameleon, taken, rand) {
   rand = rand || Math.random;
-  const used = new Set([...(taken || [])].map(norm));
+  const b = bankOf(card), used = new Set([...(taken || [])].map(norm));
   const fresh = list => { const f = list.filter(c => !used.has(norm(c))); return f.length ? f : list; };
-  if (!isChameleon) return pick(fresh(card.clues[word]), rand);
-  if (rand() < 0.45) return pick(fresh(card.vague), rand);
+  if (!isChameleon) {
+    // A bot in on the word mostly gives a clue only that word has, and now and then one that
+    // fits a few words, so a cagey clue is not proof of guilt.
+    // A few times in ten it plays it safe with a vague one, just like a cautious person would.
+    const mine = card.clues[word], own = mine.filter(c => b.shared.get(norm(c)).length === 1), r = rand();
+    if (r < 0.6 && own.length) return pick(fresh(own), rand);
+    if (r < 0.9) return pick(fresh(mine), rand);
+    return pick(fresh(card.vague), rand);
+  }
+  // The Chameleon hides behind a clue that fits as many words as it can: a clue written for
+  // several words on the card, or a vague one. It never names one clear word by chance.
+  const cover = [...b.shared.entries()].filter(([, ws]) => ws.length >= 2).sort((x, y) => y[1].length - x[1].length);
+  const orig = c => card.clues[b.shared.get(c)[0]].find(x => norm(x) === c) || c;
+  if (cover.length && rand() < 0.7) {
+    const top = cover.filter(([, ws]) => ws.length >= Math.min(3, cover[0][1].length));
+    return pick(fresh((top.length ? top : cover).map(([c]) => orig(c))), rand);
+  }
+  if (rand() < 0.85 || !cover.length) return pick(fresh(card.vague), rand);
   return pick(fresh(card.clues[Math.floor(rand() * card.words.length)]), rand);
 }
 
-// How badly a clue fits a word: 0 is a clue written for it, higher is fishier.
+// How badly a clue fits a word: 0 is a clue only that word has, higher is fishier.
 function doubt(card, word, text) {
   const b = bankOf(card), c = norm(text);
   if (!c) return 5;                                             // said nothing at all
-  if (b.words[word].has(c)) return 0;
-  const name = b.names[word];
-  if (c.length >= 3 && (name.includes(c) || c.includes(name))) return 0.4;   // close to the word itself
-  for (let i = 0; i < b.words.length; i++) if (i !== word && b.words[i].has(c)) return 3;   // a clue for a different word
-  if (b.vague.has(c)) return 1.7;                               // fits everything, proves nothing
-  return 1.5;                                                   // never seen it: could be clever, could be a bluff
+  const ws = fits(b, c);
+  if (ws.includes(word)) return ws.length === 1 ? 0 : Math.min(1.2, 0.35 * ws.length);   // fits, but fits others too: a safe hedge
+  if (ws.length) return 3;                                      // points at a different word
+  if (b.vague.has(c)) return 1.8;                               // fits everything, proves nothing
+  return 1.2;                                                   // never seen it: could be clever, could be a bluff
 }
 
 // Which word the clues point at, best guess first. `not` holds words already ruled out.
 function infer(card, clues, rand, not) {
   rand = rand || Math.random;
   const b = bankOf(card), skip = new Set(not || []);
-  const scored = [];
+  const score = new Array(card.words.length).fill(0);
+  for (const text of clues) {
+    const ws = fits(b, norm(text));
+    for (const i of ws) score[i] += 1 / ws.length;               // a clue that fits one word says the most
+  }
+  let best = null, top = -1;
   for (let i = 0; i < card.words.length; i++) {
     if (skip.has(i)) continue;
-    let s = 0;
-    for (const text of clues) {
-      const c = norm(text);
-      if (!c) continue;
-      if (b.words[i].has(c)) s += 1;
-      else if (c.length >= 3 && (b.names[i].includes(c) || c.includes(b.names[i]))) s += 1.5;
-    }
-    scored.push({ i, s: s + rand() * 0.01 });
+    const s = score[i] + rand() * 0.01;
+    if (s > top) { top = s; best = i; }
   }
-  scored.sort((a, z) => z.s - a.s);
-  return scored.length ? scored[0].i : 0;
+  return best == null ? 0 : best;
 }
 
 // Who a bot votes for. `clues` is { seat: text }. A bot never votes for itself.
@@ -74,7 +104,7 @@ function vote(card, word, me, isChameleon, seats, clues, rand) {
   const against = isChameleon ? infer(card, others.map(id => clues[id] || ''), rand) : word;
   let best = null, top = -1;
   for (const id of others) {
-    const d = doubt(card, against, clues[id] || '') + rand() * 1.3;
+    const d = doubt(card, against, clues[id] || '') + rand() * 0.5;
     if (d > top) { top = d; best = id; }
   }
   return best;
