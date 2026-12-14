@@ -85,6 +85,12 @@ const seq = n => { let i = 0; const list = Array.isArray(n) ? n : [n]; return ()
   ok(self === 0, 'a bot never votes for itself');
   ok(Bots.vote(fruit, banana, 'b1', true, ['a', 'b', 'c', 'b1'], { a: 'monkey', b: 'yellow', c: 'orchard', b1: 'tasty' }, () => 0) === 'c', 'a Chameleon bot accuses whoever fits the likeliest word worst');
 
+  // Levels: an Expert Chameleon hides behind shared cover far more than a Rookie, and a Rookie votes half at random.
+  const hides = lv => { let n = 0; for (let i = 0; i < 400; i++) if (fitsMany(Bots.clue(fruit, banana, true, [], Math.random, lv)) >= 2 || fruit.vague.includes(Bots.clue(fruit, banana, true, [], () => 0.99, lv))) n++; return n; };
+  ok(hides(5) > hides(1), 'an Expert Chameleon bot bluffs better than a Rookie');
+  const sharp = lv => { let n = 0; for (let i = 0; i < 400; i++) if (Bots.vote(fruit, banana, 'b1', false, ['a', 'b', 'c', 'b1'], { a: 'peel', b: 'orchard', c: 'monkey', b1: 'yellow' }, Math.random, lv) === 'b') n++; return n; };
+  ok(sharp(5) === 400 && sharp(1) < 360, 'an Expert bot always spots the odd clue out; a Rookie often misses it');
+
   /* ---- http ---- */
   const get = p => new Promise(r => require('http').get('http://localhost:' + port + p, res => { let d = ''; res.on('data', x => d += x); res.on('end', () => r({ code: res.statusCode, body: d })); }));
   ok((await get('/health')).body === 'ok', '/health');
@@ -123,6 +129,8 @@ const seq = n => { let i = 0; const list = Array.isArray(n) ? n : [n]; return ()
   ok(room.settings.target === 5, 'only the host changes settings');
   ph[0].send({ t: 'set', key: 'target', value: 99 }); await sleep(40);
   ok(room.settings.target === 5, 'a made-up setting is refused');
+  tv.send({ t: 'botLevel', i: 1, level: 5 }); await until(() => tv.state.settings.botLevels.join() === '3,5,3', 'the tv sets one bot to Expert');
+  tv.send({ t: 'botLevel', i: 1, level: 9 }); await until(() => tv.state.settings.botLevels.join() === '3,3,3', 'a level out of range goes back to Normal');
   tv.send({ t: 'set', key: 'clues', value: 'spoken' }); await until(() => tv.state.plan.clues === 'spoken', 'the tv changes a setting');
   ph[0].send({ t: 'set', key: 'bots', value: 0 }); await until(() => room.settings.bots === 0, 'the host changes a setting');
   ph[0].send({ t: 'set', key: 'bots', value: 'auto' }); await until(() => room.settings.bots === 'auto', 'and back');

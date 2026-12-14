@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 (December 14, 2026)
+
+**Bot difficulty, bot by bot**
+- Each bot that will sit in now shows in the lobby as "Bot 1", "Bot 2", "Bot 3" with its own difficulty slider: Rookie, Easy, Normal, Hard or Expert. The sliders are on the TV and on the host's phone (and the admin's). Everyone else sees each bot's level. Normal plays exactly like the bots did in 1.2.0. Bot 1 is the first bot to sit down, and so on; the bots get their real names when the game starts.
+- Rookie: as an innocent it mostly gives the obvious clue for the word; as the Chameleon it often gives a clue for the wrong word, which gives it away; it votes half at random; and when caught it often guesses wildly. Easy is a milder version.
+- Hard and Expert: in on the word they give cagier clues that are harder to tell from a bluff; as the Chameleon they nearly always hide behind a clue that fits several words; and they vote with almost no randomness, so an odd clue out gets caught every time.
+- Levels are kept if the server restarts mid-game.
+
 ## 1.2.0 (December 11, 2026, evening)
 
 **Harder bots** (Camden: "they're a little too easy")

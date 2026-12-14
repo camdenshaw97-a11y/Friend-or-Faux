@@ -6,13 +6,29 @@
 
   G.TITLE = 'Friend or Faux';
   // Goes up with every change; CHANGELOG.md says what each one was.
-  G.VERSION = '1.2.0';
+  G.VERSION = '1.3.0';
 
   G.$ = function (sel, root) { return (root || document).querySelector(sel); };
   G.esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  };
+  // The bots that will sit in, each with its own difficulty. With edit, each gets a slider (sent when let go).
+  G.BOT_LEVELS = ['Rookie', 'Easy', 'Normal', 'Hard', 'Expert'];
+  G.botChips = function (n, levels, edit) {
+    var s = '';
+    for (var i = 0; i < n; i++) {
+      var v = (levels && levels[i]) || 3;
+      s += '<span class="name botchip lvlchip"><span>Bot ' + (i + 1) + '</span><b>' + G.BOT_LEVELS[v - 1] + '</b>' +
+        (edit ? '<input type="range" min="1" max="5" step="1" value="' + v + '" data-botlvl="' + i + '" aria-label="Bot ' + (i + 1) + ' difficulty">' : '') + '</span>';
+    }
+    return s;
+  };
+  // Wire the sliders under root: the label follows the thumb, the level is sent when it is let go.
+  G.wireBotSliders = function (root, send) {
+    root.addEventListener('input', function (e) { var i = e.target.closest && e.target.closest('input[data-botlvl]'); if (i) i.previousElementSibling.textContent = G.BOT_LEVELS[i.value - 1]; });
+    root.addEventListener('change', function (e) { var i = e.target.closest && e.target.closest('input[data-botlvl]'); if (i) send({ t: 'botLevel', i: Number(i.getAttribute('data-botlvl')), level: Number(i.value) }); });
   };
   G.plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); };
   // "Ana", "Ana and Ben", "Ana, Ben and Cam"

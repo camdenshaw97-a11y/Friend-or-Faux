@@ -44,6 +44,9 @@ written for the word, doubt a clue that belongs to a different word on the card,
 about clues they have never seen. A caught Chameleon bot works out the likeliest word from the
 other clues. See `bots.js`.
 
+Each bot seat has its own difficulty slider in the lobby (on the TV, and on the host's phone):
+Rookie, Easy, Normal, Hard or Expert. Normal is how the bots played before levels existed.
+
 ## Host and admin
 The first person in is the host. The host (or the TV that started the room) picks the settings,
 starts the game, can move a stuck round on (turn the clues over, count the votes, skip a guess),

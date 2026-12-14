@@ -171,7 +171,7 @@ const between = range => ms(range[0] + rand() * (range[1] - range[0]));
 function newRoom(hostKind) {
   const room = {
     code: makeCode(), adminToken: rid(18), hostKind: hostKind || 'tv', touched: Date.now(),
-    settings: Object.assign({}, Rules.DEFAULTS),
+    settings: Object.assign({}, Rules.DEFAULTS, { botLevels: cleanLevels() }),
     players: new Map(), captainId: null, game: null, used: [], pile: [], blocked: [], pinFails: [],
     tvs: new Set(), timer: null, botTimers: [], backupTimer: null
   };
@@ -251,6 +251,12 @@ function roleOf(g, p) {
   return r.chameleon === p.id ? 'cham' : 'in';
 }
 
+// Bot difficulty, set per bot seat in the lobby: 1 Rookie, 2 Easy, 3 Normal (the old bots), 4 Hard, 5 Expert.
+const BOT_LEVEL_DEFAULT = 3;
+const botLevel = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 5 ? n : BOT_LEVEL_DEFAULT; };
+const cleanLevels = a => [0, 1, 2].map(i => botLevel(Array.isArray(a) ? a[i] : null));
+const botLevelAt = (room, i) => cleanLevels(room.settings.botLevels)[i];
+const levelOf = (g, id) => { const b = g.bots.find(x => x.id === id); return botLevel(b && b.level); };
 function startGame(room) {
   const humans = everyone(room), p = plan(room);
   buildPile(room);
@@ -258,7 +264,7 @@ function startGame(room) {
   const names = shuffle(BOT_NAMES.filter(n => !taken.has(n.toLowerCase()))).slice(0, p.bots);
   const g = room.game = {
     phase: 'clue', n: 0, target: room.settings.target, rating: room.settings.rating, clues: p.clues, clock: p.clues === 'typed' ? room.settings.clock : 0,
-    bots: names.map((name, i) => ({ id: 'bot' + (i + 1), name })), scores: {}, stats: {}, names: {},
+    bots: names.map((name, i) => ({ id: 'bot' + (i + 1), name, level: botLevelAt(room, i) })), scores: {}, stats: {}, names: {},
     dealerAt: crypto.randomInt(64), round: null, history: [], tiebreak: false, winners: null, awards: null
   };
   for (const h of humans) dealIn(g, h.id, h.name);
@@ -424,7 +430,7 @@ function nudgeBots(room) {
       if (r.clues[id] != null) continue;
       later(room, between(BOT_CLUE_MS), () => {
         const said = bots.map(b => r.clues[b]).filter(Boolean);
-        r.clues[id] = Bots.clue(card, r.word, id === r.chameleon, said, rand);
+        r.clues[id] = Bots.clue(card, r.word, id === r.chameleon, said, rand, levelOf(g, id));
         fx(room, 'in');
         if (cluesIn(g)) closeClues(room); else changed(room);
       });
@@ -433,7 +439,7 @@ function nudgeBots(room) {
     for (const id of bots) {
       if (r.votes[id]) continue;
       later(room, between(BOT_VOTE_MS), () => {
-        r.votes[id] = Bots.vote(card, r.word, id, id === r.chameleon, r.seats, r.clues, rand);
+        r.votes[id] = Bots.vote(card, r.word, id, id === r.chameleon, r.seats, r.clues, rand, levelOf(g, id));
         fx(room, 'voted');
         if (r.seats.every(s => r.votes[s])) closeVote(room); else changed(room);
       });
@@ -442,14 +448,14 @@ function nudgeBots(room) {
     later(room, between(BOT_TIE_MS), () => {
       // A bot dealer picks the fishiest of the tied seats (never itself).
       const tied = r.tied.filter(id => id !== r.dealer);
-      const pick = Bots.vote(card, r.word, r.dealer, r.dealer === r.chameleon, tied.concat(r.dealer), r.clues, rand);
+      const pick = Bots.vote(card, r.word, r.dealer, r.dealer === r.chameleon, tied.concat(r.dealer), r.clues, rand, levelOf(g, r.dealer));
       r.tieBy = nameOf(room, r.dealer);
       accuse(room, pick || tied[0]);
     });
   } else if (g.phase === 'guess' && isBot(g, r.chameleon)) {
     later(room, between(BOT_GUESS_MS), () => {
       const heard = r.seats.filter(id => id !== r.chameleon).map(id => r.clues[id] || '');
-      takeGuess(room, Bots.infer(card, heard, rand, r.guesses));
+      takeGuess(room, Bots.infer(card, heard, rand, r.guesses, levelOf(g, r.chameleon)));
     });
   }
 }
@@ -568,7 +574,7 @@ function restoreRoom(blob, code, proof) {
   const okPhone = proof && proof.id && data.players.some(p => p.id === proof.id && p.token === proof.seat);
   if (!okTv && !okPhone) return null;
   const room = {
-    code, adminToken: data.adminToken, hostKind: data.hostKind || 'tv', touched: Date.now(), settings: Object.assign({}, Rules.DEFAULTS, data.settings),
+    code, adminToken: data.adminToken, hostKind: data.hostKind || 'tv', touched: Date.now(), settings: Object.assign({}, Rules.DEFAULTS, data.settings, { botLevels: cleanLevels(data.settings && data.settings.botLevels) }),
     players: new Map(), captainId: data.captainId, game: data.game, used: data.used || [], pile: data.pile || [],
     blocked: data.blocked || [], pinFails: [], tvs: new Set(), timer: null, botTimers: [], backupTimer: null
   };
@@ -727,6 +733,13 @@ function handle(ws, m) {
       const key = String(m.key), list = Rules.CHOICES[key];
       if (!list || !list.includes(m.value)) return;
       room.settings[key] = m.value;
+      return changed(room);
+    }
+    if (m.t === 'botLevel') {
+      const i = Number(m.i);
+      if (!(i >= 0 && i <= 2)) return;
+      const lv = cleanLevels(room.settings.botLevels); lv[i] = botLevel(m.level);
+      room.settings.botLevels = lv;
       return changed(room);
     }
     if (m.t === 'kick') {

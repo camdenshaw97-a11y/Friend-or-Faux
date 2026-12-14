@@ -144,7 +144,7 @@
   function nameTag(p, me) {
     return '<span class="name' + (p.id === me.id ? ' me' : '') + (p.on ? '' : ' off') + (p.id === S.captainId ? ' cap' : '') + '">' + esc(p.name) + '</span>';
   }
-  function botChips(n) { var s = ''; for (var i = 0; i < n; i++) s += '<span class="name botchip">Bot</span>'; return s; }
+  function botChips(n, edit) { return G.botChips(n, S.settings.botLevels, edit); }
   function settingBtn(key, full, fixedValue) {
     var v = fixedValue != null ? fixedValue : S.settings[key];
     return '<button class="setting' + (full ? ' full' : '') + (key === 'rating' && v === 'dark' ? ' dark' : '') + (fixedValue != null ? ' fixed' : '') + '" data-act="set" data-key="' + key + '"><b>' + R.TITLES[key] + '</b><span>' + esc(R.label(key, v)) + '</span></button>';
@@ -163,7 +163,7 @@
   }
   function lobbyView(me) {
     var h = S.tvOn ? '' : invite(), note = botNote(), forced = S.plan.bots > 0;
-    h += '<div class="panel stack"><div class="label">At the table</div><div class="names">' + S.everyone.map(function (p) { return nameTag(p, me); }).join('') + botChips(S.plan.bots) + '</div>' +
+    h += '<div class="panel stack"><div class="label">At the table</div><div class="names">' + S.everyone.map(function (p) { return nameTag(p, me); }).join('') + botChips(S.plan.bots, !!(me.captain || me.admin)) + '</div>' +
       (note ? '<p class="sub">' + esc(note) + '</p>' : '') + '</div>';
     if (me.captain || me.admin) {
       h += '<div class="panel stack"><div class="label">' + (me.captain ? 'You are the host' : 'Admin') + '</div><div class="settings">' +
@@ -488,6 +488,7 @@
     urlCode = code; G.store.set('fof.name', name); joinErr = '';
     act({ t: 'join', code: code, name: name });
   });
+  G.wireBotSliders(app, act);
   app.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]'); if (!b) return;
     var a = b.getAttribute('data-act');

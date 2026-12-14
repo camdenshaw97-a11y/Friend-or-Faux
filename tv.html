@@ -100,7 +100,7 @@
   }
   function lobby() {
     var n = S.plan.bots, bots = '', note;
-    for (var i = 0; i < n; i++) bots += '<span class="name botchip">Bot</span>';
+    bots = G.botChips(n, S.settings.botLevels, !!S.tvAdmin);
     if (!S.count) note = 'With only one or two players, bots sit in to fill the table.';
     else if (n) note = G.plural(n, 'bot') + ' will sit in to fill the table. Any seat can be the Chameleon, ' + (n === 1 ? 'the bot' : 'a bot') + ' included.';
     else if (S.count < R.MIN_SEATS) note = 'This game needs three at the table. Turn the bots on, or wait for more players.';
@@ -223,6 +223,7 @@
     else if (S.phase === 'reveal') act({ t: 'next' });
     else if (S.phase === 'over') act({ t: 'again' });
   }
+  G.wireBotSliders(stage, act);
   stage.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]'); if (!b) return;
     var a = b.getAttribute('data-act');
