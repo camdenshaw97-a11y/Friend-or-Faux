@@ -29,6 +29,7 @@ const QRCode = require('qrcode');
 const Rules = require('./rules');
 const Deck = require('./deck');
 const Bots = require('./bots');
+const Profiles = require('./profiles');
 
 const PORT = process.env.PORT || 3000;
 const PUB = __dirname;
@@ -390,6 +391,24 @@ function finish(room) {
   g.winners = leadersOf(room);
   setAwards(room);
   fx(room, 'over');
+  reportProfiles(room);
+}
+// Save the game to the stats of players who played as their Game Night profile. The top score
+// wins (a tie is a win for everyone tied).
+function reportProfiles(room) {
+  const g = room.game;
+  if (!g || g.reported) return;
+  g.reported = true;
+  const seats = seatIds(room), score = id => g.scores[id] || 0, top = Math.max(0, ...seats.map(score));
+  const ps = everyone(room).filter(p => g.stats[p.id]);
+  Profiles.report({
+    game: 'faux', room: room.code, kind: 'versus', bots: g.bots.length > 0, humans: ps.length, meta: { rounds: g.history ? g.history.length : 0 },
+    players: ps.map(p => {
+      const st = g.stats[p.id];
+      return { gnp: p.gnp, won: top > 0 && g.winners.includes(p.id), score: score(p.id), place: 1 + seats.filter(id => score(id) > score(p.id)).length,
+        stats: { points: score(p.id), chameleon: st.cham, escapes: st.escapes, caught: st.right, named: st.named } };
+    })
+  });
 }
 function setAwards(room) {
   const g = room.game, awards = [], seats = seatIds(room);
@@ -541,7 +560,7 @@ function packRoom(room) {
   const data = {
     v: 1, at: Date.now(), code: room.code, adminToken: room.adminToken, hostKind: room.hostKind, settings: room.settings,
     captainId: room.captainId, used: room.used, pile: room.pile, blocked: room.blocked, game: room.game,
-    players: [...room.players.values()].map(p => ({ id: p.id, token: p.token, name: p.name, joinedAt: p.joinedAt, admin: !!p.admin }))
+    players: [...room.players.values()].map(p => ({ id: p.id, token: p.token, name: p.name, joinedAt: p.joinedAt, admin: !!p.admin, gnp: p.gnp || '' }))
   };
   const plain = zlib.deflateRawSync(Buffer.from(JSON.stringify(data)));
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', BACKUP_KEY, iv);
@@ -664,6 +683,7 @@ function handle(ws, m) {
     const name = clean(m.name, 14);
     if (!name) return send(ws, { t: 'nope', why: 'name', msg: 'Type a name first.' });
     const room = newRoom('phone'), p = newPlayer(room, name);
+    p.gnp = Profiles.token(m.gnp);
     room.captainId = p.id;
     return seat(ws, room, p);
   }
@@ -675,6 +695,7 @@ function handle(ws, m) {
     if (m.t === 'rejoin') {
       const p = room.players.get(String(m.id));
       if (!p || p.token !== m.token) return send(ws, { t: 'nope', why: 'noseat' });
+      if (Profiles.token(m.gnp)) p.gnp = Profiles.token(m.gnp);
       return seat(ws, room, p);
     }
     const name = clean(m.name, 14);
@@ -683,12 +704,14 @@ function handle(ws, m) {
     const same = [...room.players.values()].find(p => p.name.toLowerCase() === name.toLowerCase());
     if (same) {
       if (same.connected) return send(ws, { t: 'nope', why: 'taken', msg: 'Someone is already playing as ' + same.name + '.' });
+      same.gnp = Profiles.token(m.gnp) || same.gnp || '';
       return seat(ws, room, same);                                   // came back on a fresh browser: same name takes the seat
     }
     if (room.game && room.game.bots.some(b => b.name.toLowerCase() === name.toLowerCase())) return send(ws, { t: 'nope', why: 'taken', msg: 'A bot is already playing as ' + name + '. Pick another name.' });
     const seatsNow = room.players.size + (room.game ? room.game.bots.length : 0);
     if (room.players.size >= Rules.MAX_PLAYERS || seatsNow >= Rules.MAX_SEATS) return send(ws, { t: 'nope', why: 'full', msg: 'This game is full.' });
     const p = newPlayer(room, name);
+    p.gnp = Profiles.token(m.gnp);
     fx(room, 'join');
     return seat(ws, room, p);
   }
