@@ -43,7 +43,7 @@
       waiting = false; rejoinTries = 0; joinErr = ''; G.closeSheets();
       return;
     }
-    if (m.t === 'state') { S = m; G.sync(m); draw(); return refreshAdmin(); }
+    if (m.t === 'state') { S = m; window.__S = S; G.sync(m); draw(); return refreshAdmin(); }
     if (m.t === 'backup') { backup = { code: m.code, blob: m.blob }; return G.store.set('fof.backup', backup); }
     if (m.t === 'restored') { return m.ok ? rejoin() : setTimeout(rejoin, 2000); }
     if (m.t === 'adminOk') { if (S && S.you) S.you.admin = true; G.closeSheets(); return adminPanel(); }
@@ -522,5 +522,6 @@
   draw();
 })();
 </script>
+<script src="/guide.js" data-id="faux"></script>
 </body>
 </html>
