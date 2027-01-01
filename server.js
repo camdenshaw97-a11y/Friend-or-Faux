@@ -497,7 +497,7 @@ function publicState(room) {
   const g = room.game, p = plan(room);
   const s = {
     t: 'state', now: Date.now(), speed: SPEED, code: room.code, phase: g ? g.phase : 'lobby', settings: room.settings, hostKind: room.hostKind,
-    tvOn: room.tvs.size > 0, everyone: everyone(room).map(x => ({ id: x.id, name: x.name, on: x.connected })), captainId: room.captainId,
+    tvOn: Ended.screens(room.tvs) > 0, everyone: everyone(room).map(x => ({ id: x.id, name: x.name, on: x.connected })), captainId: room.captainId,
     plan: p, startError: g ? '' : canStart(room), count: room.players.size
   };
   if (!g) return s;
